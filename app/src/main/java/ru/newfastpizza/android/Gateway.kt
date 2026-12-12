@@ -101,7 +101,8 @@ internal class Gateway(private val base: String) {
         try {
             connection.requestMethod = method
             connection.connectTimeout = 5_000
-            connection.readTimeout = 7_000
+            // Расчёт доставки и оформление заказа идут через шлюз → cart → tracking → Яндекс; 7 с не хватало
+            connection.readTimeout = 15_000
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
             if (access != null) connection.setRequestProperty("Authorization", "Bearer " + access)

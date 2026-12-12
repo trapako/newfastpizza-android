@@ -8,10 +8,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -24,10 +28,12 @@ import com.yandex.mapkit.geometry.Polyline
 import com.yandex.mapkit.map.CameraPosition
 import com.yandex.mapkit.map.InputListener
 import com.yandex.mapkit.map.Map
+import com.yandex.mapkit.map.MapLoadedListener
 import com.yandex.mapkit.mapview.MapView
 import com.yandex.runtime.image.ImageProvider
 import java.lang.ref.WeakReference
 import kotlin.math.log2
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun EmbeddedDeliveryMap(
@@ -57,6 +63,16 @@ internal fun EmbeddedDeliveryMap(
             val zoom = (log2(180 / span) - 0.3).coerceIn(2.0, 15.0).toFloat()
             view.mapWindow.map.move(CameraPosition(Point((north + south) / 2, (east + west) / 2), zoom, 0f, 0f))
         }
+    }
+    // Если ключ MapKit неверный (или выдан не для «MapKit Mobile SDK»), карта рисует только серую сетку
+    // и логотип без ошибки в интерфейсе. Ждём событие «карта загружена» и, если его нет, показываем подсказку.
+    var mapLoaded by remember { mutableStateOf(false) }
+    var loadTimedOut by remember { mutableStateOf(false) }
+    val loadedListener = remember { MapLoadedListener { mapLoaded = true } }
+    LaunchedEffect(mapView) {
+        mapView.mapWindow.map.setMapLoadedListener(loadedListener)
+        delay(MAP_LOAD_TIMEOUT_MS)
+        if (!mapLoaded) loadTimedOut = true
     }
     val destinationMarker = remember { marker(0xFFA83C1F.toInt()) }
     val positionMarker = remember { marker(0xFF2459B4.toInt()) }
@@ -116,9 +132,18 @@ internal fun EmbeddedDeliveryMap(
             setIcon(positionMarker)
         }
     }
+    if (loadTimedOut && !mapLoaded) Text(
+        "Карта не загрузилась. Проверьте интернет на устройстве и ключ MAPKIT_API_KEY в local.properties: " +
+            "нужен ключ «MapKit Mobile SDK» из Кабинета разработчика Яндекса, новый ключ активируется до 15 минут. " +
+            "Точку всё равно можно выбрать касанием или указать адрес.",
+        color = MaterialTheme.colorScheme.error
+    )
     if (onSelect != null) Text("Коснитесь карты, чтобы выбрать точку доставки.")
     else if (position != null) Text("Синяя метка показывает текущую позицию.")
 }
+
+/** Сколько ждать первой полной отрисовки карты, прежде чем показать подсказку про ключ. */
+private const val MAP_LOAD_TIMEOUT_MS = 10_000L
 
 private fun GeoPoint.mapPoint() = Point(latitude, longitude)
 

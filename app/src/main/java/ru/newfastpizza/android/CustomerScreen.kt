@@ -96,7 +96,7 @@ internal fun CustomerScreen(gateway: Gateway, operation: Operation, foreground: 
     }
     key(tab) {
         when (tab) {
-            CustomerTab.MENU -> Menu(gateway, operation)
+            CustomerTab.MENU -> Menu(gateway, operation) { tab = CustomerTab.CART }
             CustomerTab.CART -> Cart(gateway, operation, foreground) { id ->
                 orderId = id
                 tab = CustomerTab.ACTIVE
@@ -111,15 +111,53 @@ internal fun CustomerScreen(gateway: Gateway, operation: Operation, foreground: 
 }
 
 @Composable
-private fun Menu(gateway: Gateway, operation: Operation) {
+private fun Menu(gateway: Gateway, operation: Operation, onOpenCart: () -> Unit) {
     var menu by remember { mutableStateOf<List<JSONObject>?>(null) }
-    fun reload() = operation.run { menu = gateway.menu() }
+    // Корзина нужна меню, чтобы на каждой карточке показывать, сколько этой пиццы уже добавлено
+    var cart by remember { mutableStateOf<JSONObject?>(null) }
+    fun reload() = operation.run {
+        menu = gateway.menu()
+        cart = gateway.data("/cart")
+    }
     LaunchedEffect(Unit) { reload() }
+    val quantities = cart.objects("items").associate { it.getLong("menuItemId") to it.optInt("quantity") }
+
+    /** Ставит количество позиции в корзине: 0 — удалить, иначе добавить или изменить. Ответ — новая корзина. */
+    fun setQuantity(pizza: JSONObject, quantity: Int) = operation.run {
+        val id = pizza.getLong("id")
+        val path = "/cart/items/$id"
+        cart = when {
+            quantity <= 0 -> gateway.data(path, "DELETE")
+            id !in quantities -> gateway.data("/cart/items", "POST", json("menuItemId" to id, "quantity" to quantity))
+            else -> gateway.data(path, "PATCH", json("quantity" to quantity))
+        }
+        operation.message = if (quantity <= 0) pizza.text("name") + " — убрана из корзины"
+        else pizza.text("name") + " — в корзине " + quantity + " шт."
+    }
 
     Screen {
         Text("Меню", style = MaterialTheme.typography.headlineMedium)
         if (menu == null && !operation.busy) OutlinedButton(onClick = ::reload) { Text("Загрузить меню") }
         if (menu?.isEmpty() == true) Text("В меню пока нет позиций.")
+        val count = cart?.optInt("itemsCount") ?: 0
+        if (count > 0) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = CreamSurface,
+                shape = RoundedCornerShape(16.dp),
+                onClick = onOpenCart
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "В корзине " + count + " шт. на " + rubles(cart.text("total")),
+                        Modifier.weight(1f),
+                        color = Ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text("Открыть ›", color = Terracotta, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         menu.orEmpty().forEach { pizza ->
             key(pizza.getLong("id")) {
                 Panel {
@@ -130,20 +168,34 @@ private fun Menu(gateway: Gateway, operation: Operation) {
                     if (ingredients != null && ingredients.length() > 0) {
                         Text((0 until ingredients.length()).joinToString(", ") { ingredients.optString(it) })
                     }
+                    val quantity = quantities[pizza.getLong("id")] ?: 0
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(rubles(pizza.text("price")), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Button(enabled = !operation.busy, onClick = {
-                            operation.run {
-                                gateway.data("/cart/items", "POST", json("menuItemId" to pizza.getLong("id"), "quantity" to 1))
-                                operation.message = pizza.text("name") + " — в корзине"
-                            }
-                        }) { Text("Добавить") }
+                        if (quantity == 0) {
+                            Button(enabled = !operation.busy, onClick = { setQuantity(pizza, 1) }) { Text("Добавить") }
+                        } else {
+                            // Счётчик: сколько этой пиццы уже в корзине; − и + сразу меняют корзину на сервере
+                            OutlinedButton(enabled = !operation.busy, onClick = { setQuantity(pizza, quantity - 1) }) { Text("−") }
+                            Text(
+                                quantity.toString(),
+                                Modifier.padding(horizontal = 12.dp),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            OutlinedButton(
+                                enabled = !operation.busy && quantity < MAX_ITEM_QUANTITY,
+                                onClick = { setQuantity(pizza, quantity + 1) }
+                            ) { Text("+") }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+/** Ограничение бэкенда: не больше 20 штук одной позиции (AddCartItemRequest, SetQuantityRequest). */
+private const val MAX_ITEM_QUANTITY = 20
 
 @Composable
 private fun PizzaImage(imageKey: String) {

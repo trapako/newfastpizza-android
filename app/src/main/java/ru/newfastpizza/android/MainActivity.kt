@@ -8,6 +8,8 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -54,6 +58,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import java.io.IOException
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -238,12 +244,25 @@ private enum class AuthMode(val title: String, val action: String) {
     APPLY("Заявка водителя", "Отправить заявку")
 }
 
+/** Варианты транспорта в анкете водителя; значение уходит в поле `vehicle` как есть. */
+private val vehicles = listOf("Личный автомобиль", "Автомобиль компании", "Мотоцикл или скутер", "Велосипед", "Пешком")
+
+/** Срок действия удостоверения: пусто, либо дата `ГГГГ-ММ-ДД` не раньше сегодняшней. */
+private fun licenseDateError(value: String): String? {
+    if (value.isBlank()) return null
+    val date = try { LocalDate.parse(value.trim()) } catch (_: DateTimeParseException) {
+        return "Укажите дату в формате ГГГГ-ММ-ДД, например 2030-05-01."
+    }
+    return if (date.isBefore(LocalDate.now())) "Срок действия удостоверения уже истёк." else null
+}
+
 private val AuthTerracotta = Color(0xFFC6532D)
 private val AuthInk = Color(0xFF292725)
 private val AuthMuted = Color(0xFF77716C)
 private val AuthCream = Color(0xFFFFF7F1)
 private val AuthBorder = Color(0xFFEBD7CA)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boolean, onLogin: (Role) -> Unit) {
     var mode by rememberSaveable { mutableStateOf(AuthMode.LOGIN) }
@@ -253,12 +272,24 @@ private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boole
     var firstName by rememberSaveable { mutableStateOf("") }
     var lastName by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
+    var city by rememberSaveable { mutableStateOf("Нижний Новгород") }
+    var experience by rememberSaveable { mutableStateOf("") }
+    var licenseCategory by rememberSaveable { mutableStateOf("") }
+    var licenseValidUntil by rememberSaveable { mutableStateOf("") }
+    var vehicle by rememberSaveable { mutableStateOf("") }
+    var schedule by rememberSaveable { mutableStateOf("") }
+    var about by rememberSaveable { mutableStateOf("") }
+    var dataConsent by rememberSaveable { mutableStateOf(false) }
     val creatingAccount = mode != AuthMode.LOGIN
     val isApplication = mode == AuthMode.APPLY
     val invalidLogin = creatingAccount && !accountLogin.matches(login.trim())
     val invalidPassword = creatingAccount && password.length !in 8..72
     val invalidPhone = isApplication && phone.isNotBlank() && !accountPhone.matches(phone.trim())
     val validNames = !creatingAccount || (firstName.trim().length in 1..100 && lastName.trim().length in 1..100)
+    val licenseError = if (isApplication) licenseDateError(licenseValidUntil) else null
+    // Город, транспорт и согласие обязательны и на бэкенде (POST /api/drivers/applications)
+    val validApplication = !isApplication || (city.trim().length in 1..100 && vehicle.isNotBlank() &&
+            about.length <= 1000 && licenseError == null && dataConsent)
 
     Screen {
         Column(
@@ -342,6 +373,45 @@ private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boole
                     }
                 }
 
+                if (isApplication) {
+                    AuthInput("Город", city, { city = it }, enabled = !operation.busy)
+                    AuthInput("Опыт работы (например, 2 года курьером)", experience, { experience = it }, enabled = !operation.busy)
+                    AuthInput("Категория удостоверения (например, B)", licenseCategory, { licenseCategory = it }, enabled = !operation.busy)
+                    AuthInput("Срок действия удостоверения (ГГГГ-ММ-ДД)", licenseValidUntil, { licenseValidUntil = it }, enabled = !operation.busy)
+                    licenseError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Транспорт", color = AuthInk, style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        vehicles.forEach { option ->
+                            FilterChip(
+                                selected = vehicle == option,
+                                onClick = { vehicle = option },
+                                enabled = !operation.busy,
+                                label = { Text(option) }
+                            )
+                        }
+                    }
+                    AuthInput("Предпочтительный график (например, 5/2, вечер)", schedule, { schedule = it }, enabled = !operation.busy)
+                    OutlinedTextField(
+                        value = about,
+                        onValueChange = { if (it.length <= 1000) about = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("О себе (необязательно)") },
+                        enabled = !operation.busy,
+                        minLines = 3,
+                        shape = RoundedCornerShape(17.dp)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = dataConsent, onCheckedChange = { dataConsent = it }, enabled = !operation.busy)
+                        Text(
+                            "Согласен на обработку персональных данных",
+                            color = AuthInk,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
                 AuthInput(
                     label = "Логин",
                     value = login,
@@ -376,11 +446,21 @@ private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boole
 
             Button(
                 enabled = configured && !operation.busy && login.isNotBlank() && password.isNotBlank() &&
-                        validNames && !invalidLogin && !invalidPassword && !invalidPhone,
+                        validNames && validApplication && !invalidLogin && !invalidPassword && !invalidPhone,
                 onClick = {
                     val request = json("login" to login.trim(), "password" to password)
                     if (creatingAccount) request.put("firstName", firstName.trim()).put("lastName", lastName.trim())
                     if (isApplication && phone.isNotBlank()) request.put("phone", phone.trim())
+                    if (isApplication) {
+                        request.put("city", city.trim())
+                            .put("vehicle", vehicle)
+                            .put("dataConsent", dataConsent)
+                        // Необязательные поля отправляем, только если они заполнены
+                        mapOf(
+                            "experience" to experience, "licenseCategory" to licenseCategory,
+                            "licenseValidUntil" to licenseValidUntil, "schedule" to schedule, "about" to about
+                        ).forEach { (key, value) -> if (value.isNotBlank()) request.put(key, value.trim()) }
+                    }
                     operation.run {
                         when (mode) {
                             AuthMode.LOGIN -> onLogin(gateway.authenticate("login", request))
@@ -389,6 +469,13 @@ private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boole
                                 gateway.apply(request)
                                 phone = ""
                                 password = ""
+                                experience = ""
+                                licenseCategory = ""
+                                licenseValidUntil = ""
+                                vehicle = ""
+                                schedule = ""
+                                about = ""
+                                dataConsent = false
                                 mode = AuthMode.LOGIN
                                 operation.message = "Заявка отправлена. После одобрения войдите по своему логину и паролю."
                             }
