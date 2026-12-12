@@ -3,14 +3,24 @@ package ru.newfastpizza.android
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,9 +34,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
@@ -46,17 +58,40 @@ private enum class CustomerTab(val title: String) {
 internal fun CustomerScreen(gateway: Gateway, operation: Operation, foreground: Boolean) {
     var tab by rememberSaveable { mutableStateOf(CustomerTab.MENU) }
     var orderId by rememberSaveable { mutableStateOf<String?>(null) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        CustomerTab.entries.forEach { item ->
-            TextButton(
-                enabled = !operation.busy && tab != item,
-                onClick = {
-                    operation.error = null
-                    operation.message = null
-                    if (item == CustomerTab.ACTIVE) orderId = null
-                    tab = item
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = CreamSurface,
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            CustomerTab.entries.forEach { item ->
+                val selected = tab == item
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    color = if (selected) Terracotta else Color.Transparent,
+                    shape = RoundedCornerShape(15.dp),
+                    onClick = {
+                        if (!operation.busy && !selected) {
+                            operation.error = null
+                            operation.message = null
+                            if (item == CustomerTab.ACTIVE) orderId = null
+                            tab = item
+                        }
+                    }
+                ) {
+                    Text(
+                        text = item.title,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = if (selected) Color.White else Ink,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
                 }
-            ) { Text(item.title) }
+            }
         }
     }
     key(tab) {
@@ -166,6 +201,67 @@ private fun Cart(gateway: Gateway, operation: Operation, foreground: Boolean, on
     }
 }
 
+private val CreamSurface = Color(0xFFFFF7F1)
+private val Terracotta = Color(0xFFC6532D)
+private val Ink = Color(0xFF292725)
+private val MutedInk = Color(0xFF77716C)
+
+@Composable
+private fun CheckoutModeButton(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        color = if (selected) Terracotta else Color.Transparent,
+        shape = RoundedCornerShape(15.dp),
+        onClick = onClick,
+        enabled = enabled
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 13.dp),
+            color = if (selected) Color.White else Ink,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun CheckoutTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    enabled: Boolean = true
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboardType),
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Terracotta,
+            unfocusedBorderColor = Color(0xFFD8C8BE),
+            focusedLabelColor = Terracotta,
+            cursorColor = Terracotta,
+            focusedTextColor = Ink,
+            unfocusedTextColor = Ink,
+            focusedContainerColor = Color(0xFFFFFBF8),
+            unfocusedContainerColor = Color(0xFFFFFBF8)
+        )
+    )
+}
+
 @Composable
 private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean, onBack: () -> Unit, onOrder: (String) -> Unit) {
     var city by rememberSaveable { mutableStateOf("Нижний Новгород") }
@@ -181,43 +277,8 @@ private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean
     val mapCenter = GeoPoint(56.3287, 44.0020)
     val point = latitude?.let { lat -> longitude?.let { lon -> GeoPoint(lat, lon) } }
 
-    fun selectPoint(selected: GeoPoint) {
-        latitude = selected.latitude
-        longitude = selected.longitude
-        estimate = null
-    }
-
-    TextButton(onClick = onBack, enabled = !operation.busy) { Text("Вернуться в корзину") }
-    Text("Доставка", style = MaterialTheme.typography.headlineMedium)
-    Row {
-        TextButton(onClick = { byCoordinates = false; estimate = null }, enabled = byCoordinates && !operation.busy) {
-            Text("По адресу")
-        }
-        TextButton(onClick = { byCoordinates = true; estimate = null }, enabled = !byCoordinates && !operation.busy) {
-            Text("На карте")
-        }
-    }
-    if (byCoordinates) {
-        DeliveryMap(
-            destination = point ?: mapCenter,
-            onSelect = { selected -> if (!operation.busy) selectPoint(selected) }
-        )
-        Text(if (point == null) "Точка доставки пока не выбрана." else "Точка доставки выбрана.")
-        TextButton(onClick = {
-            val current = gps.point
-            if (current != null) selectPoint(current)
-            else if (!gps.permitted) gps.request()
-        }, enabled = !operation.busy && (!gps.permitted || gps.point != null)) {
-            Text(if (gps.permitted && gps.point == null) "Ожидаем геопозицию…" else "Использовать мою геопозицию")
-        }
-    } else {
-        Field("Город", city, { city = it; estimate = null }, enabled = !operation.busy)
-        Field("Улица", street, { street = it; estimate = null }, enabled = !operation.busy)
-        Field("Дом", building, { building = it; estimate = null }, enabled = !operation.busy)
-    }
-    Field("Квартира (необязательно)", apartment, { apartment = it }, enabled = !operation.busy)
-    Field("Телефон", phone, { phone = it }, KeyboardType.Phone, enabled = !operation.busy)
-
+    // Эти значения нужны и основной форме, и блоку результата расчёта.
+    // Поэтому они объявлены вне Column, чтобы оставаться доступными ниже.
     val addressParts = listOf(city.trim(), street.trim(), building.trim())
     val streetAddress = addressParts.joinToString(", ")
     val apartmentLabel = apartment.trim().takeIf(String::isNotEmpty)?.let { "кв. " + it }
@@ -231,32 +292,200 @@ private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean
         addressParts.all(String::isNotEmpty) -> json("text" to streetAddress)
         else -> null
     }
-    if (addressTooLong) Text("Адрес вместе с квартирой должен содержать не более 500 символов.")
-    OutlinedButton(
-        enabled = !operation.busy && place != null && !addressTooLong,
-        onClick = {
-            operation.run {
-                try {
-                    estimate = gateway.data("/orders/estimate", "POST", json("address" to checkNotNull(place)))
-                } catch (failure: ApiFailure) {
-                    if (!byCoordinates && failure.status == 503) {
-                        operation.error = "Не удалось рассчитать доставку по адресу. Выберите точку на карте или повторите попытку позже."
-                    } else {
-                        throw failure
-                    }
+
+    fun selectPoint(selected: GeoPoint) {
+        latitude = selected.latitude
+        longitude = selected.longitude
+        estimate = null
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        TextButton(
+            onClick = onBack,
+            enabled = !operation.busy,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+        ) {
+            Text("←  Вернуться в корзину", color = Terracotta, fontWeight = FontWeight.SemiBold)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Доставка",
+                style = MaterialTheme.typography.headlineLarge,
+                color = Ink,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Укажите адрес, чтобы мы привезли пиццу как можно скорее",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MutedInk
+            )
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = CreamSurface,
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                CheckoutModeButton(
+                    text = "По адресу",
+                    selected = !byCoordinates,
+                    modifier = Modifier.weight(1f),
+                    enabled = !operation.busy
+                ) {
+                    byCoordinates = false
+                    estimate = null
+                }
+                CheckoutModeButton(
+                    text = "На карте",
+                    selected = byCoordinates,
+                    modifier = Modifier.weight(1f),
+                    enabled = !operation.busy
+                ) {
+                    byCoordinates = true
+                    estimate = null
                 }
             }
         }
-    ) { Text("Рассчитать доставку") }
+
+        if (byCoordinates) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = CreamSurface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    DeliveryMap(
+                        destination = point ?: mapCenter,
+                        onSelect = { selected -> if (!operation.busy) selectPoint(selected) }
+                    )
+                    Text(
+                        if (point == null) "Коснитесь карты, чтобы выбрать точку доставки"
+                        else "Точка доставки выбрана",
+                        color = if (point == null) MutedInk else Terracotta,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val current = gps.point
+                            if (current != null) selectPoint(current)
+                            else if (!gps.permitted) gps.request()
+                        },
+                        enabled = !operation.busy && (!gps.permitted || gps.point != null),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Terracotta)
+                    ) {
+                        Text(
+                            if (gps.permitted && gps.point == null) "Ожидаем геопозицию…"
+                            else "Использовать мою геопозицию"
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CheckoutTextField(
+                    value = city,
+                    onValueChange = { city = it; estimate = null },
+                    label = "Город",
+                    enabled = !operation.busy
+                )
+                CheckoutTextField(
+                    value = street,
+                    onValueChange = { street = it; estimate = null },
+                    label = "Улица",
+                    enabled = !operation.busy
+                )
+                CheckoutTextField(
+                    value = building,
+                    onValueChange = { building = it; estimate = null },
+                    label = "Дом",
+                    enabled = !operation.busy
+                )
+            }
+        }
+
+        CheckoutTextField(
+            value = apartment,
+            onValueChange = { apartment = it },
+            label = "Квартира (необязательно)",
+            enabled = !operation.busy
+        )
+        CheckoutTextField(
+            value = phone,
+            onValueChange = { phone = it },
+            label = "Телефон",
+            keyboardType = KeyboardType.Phone,
+            enabled = !operation.busy
+        )
+
+        if (addressTooLong) {
+            Text(
+                "Адрес вместе с квартирой должен содержать не более 500 символов.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        Button(
+            enabled = !operation.busy && place != null && !addressTooLong,
+            onClick = {
+                operation.run {
+                    try {
+                        estimate = gateway.data("/orders/estimate", "POST", json("address" to checkNotNull(place)))
+                    } catch (failure: ApiFailure) {
+                        if (!byCoordinates && failure.status == 503) {
+                            operation.error = "Не удалось рассчитать доставку по адресу. Выберите точку на карте или повторите попытку позже."
+                        } else {
+                            throw failure
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(17.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Terracotta,
+                contentColor = Color.White,
+                disabledContainerColor = Terracotta.copy(alpha = 0.30f),
+                disabledContentColor = Color.White.copy(alpha = 0.8f)
+            )
+        ) {
+            Text("Рассчитать доставку  →", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+
     val quote = estimate
     if (quote != null) {
-        Panel {
-            val resolved = quote.text("resolvedAddress")
-            if (resolved.isNotBlank()) Text(resolved)
-            if (apartmentLabel != null) Text(apartmentLabel)
-            Text("Примерное время " + quote.getInt("etaMinutes") + " мин.")
-            Text("Расстояние " + quote.getInt("distanceMeters") + " м")
-            Text("Сумма заказа " + rubles(quote.text("itemsTotal")))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = CreamSurface)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Расчёт доставки", style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold)
+                val resolved = quote.text("resolvedAddress")
+                if (resolved.isNotBlank()) Text(resolved, color = MutedInk)
+                if (apartmentLabel != null) Text(apartmentLabel, color = MutedInk)
+                Text("Примерное время: " + quote.getInt("etaMinutes") + " мин.")
+                Text("Расстояние: " + quote.getInt("distanceMeters") + " м")
+                Text("Сумма заказа: " + rubles(quote.text("itemsTotal")), fontWeight = FontWeight.SemiBold)
+            }
         }
         Button(
             enabled = !operation.busy && !addressTooLong && accountPhone.matches(phone.trim()),
@@ -267,8 +496,13 @@ private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean
                     val order = checkNotNull(gateway.data("/orders", "POST", json("phone" to phone.trim(), "address" to destination)))
                     onOrder(order.getString("id"))
                 }
-            }
-        ) { Text("Оформить заказ") }
+            },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(17.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Color.White)
+        ) {
+            Text("Оформить заказ", fontWeight = FontWeight.Bold)
+        }
         if (phone.isNotBlank() && !accountPhone.matches(phone.trim())) {
             Text("Введите 10–15 цифр. В начале можно указать +.")
         }
