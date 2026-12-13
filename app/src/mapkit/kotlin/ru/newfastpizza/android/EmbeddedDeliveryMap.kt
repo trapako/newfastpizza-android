@@ -68,9 +68,10 @@ internal fun EmbeddedDeliveryMap(
     // и логотип без ошибки в интерфейсе. Ждём событие «карта загружена» и, если его нет, показываем подсказку.
     var mapLoaded by remember { mutableStateOf(false) }
     var loadTimedOut by remember { mutableStateOf(false) }
+    // MapKit хранит слушатель по слабой ссылке, поэтому сильную ссылку держит remember.
     val loadedListener = remember { MapLoadedListener { mapLoaded = true } }
     LaunchedEffect(mapView) {
-        mapView.mapWindow.map.setMapLoadedListener(loadedListener)
+        mapView.mapWindow.map.setMapLoadedListener(WeakReference(loadedListener))
         delay(MAP_LOAD_TIMEOUT_MS)
         if (!mapLoaded) loadTimedOut = true
     }
