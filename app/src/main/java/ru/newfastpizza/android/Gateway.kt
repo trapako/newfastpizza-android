@@ -36,7 +36,7 @@ private fun JSONArray?.objects(): List<JSONObject> =
 internal fun JSONObject?.number(key: String): Double? =
     this?.optDouble(key)?.takeIf(Double::isFinite)
 
-internal class Gateway(private val base: String) {
+internal class Gateway(private val base: String, private val store: TokenStore) {
     private data class Tokens(val access: String, val refresh: String)
 
     // One refresh at a time even when location and delivery requests overlap.
@@ -44,14 +44,23 @@ internal class Gateway(private val base: String) {
     private var tokens: Tokens? = null
 
     suspend fun authenticate(path: String, fields: JSONObject): Role = io {
-        val response = exchange("POST", "/auth/" + path, fields) as JSONObject
-        val role = when (response.getString("role")) {
-            "CUSTOMER" -> Role.CUSTOMER
-            "DRIVER" -> Role.DRIVER
-            else -> throw ApiFailure(403, "Для администратора предусмотрена веб-панель.")
+        accept(exchange("POST", "/auth/" + path, fields) as JSONObject)
+    }
+
+    /**
+     * Восстанавливает вход после перезапуска приложения по сохранённому refresh-токену.
+     *
+     * @return роль или null, если сохранённого токена нет или сервер его не принял
+     */
+    suspend fun restore(): Role? = io {
+        val saved = store.load() ?: return@io null
+        try {
+            accept(exchange("POST", "/auth/refresh", json("refreshToken" to saved)) as JSONObject)
+        } catch (rejected: ApiFailure) {
+            if (rejected.status !in listOf(401, 403)) throw rejected
+            store.clear()
+            null
         }
-        tokens = response.toTokens()
-        role
     }
 
     suspend fun apply(fields: JSONObject) = io {
@@ -72,14 +81,17 @@ internal class Gateway(private val base: String) {
             } catch (rejected: ApiFailure) {
                 if (rejected.status !in listOf(401, 403)) throw rejected
                 tokens = null
+                store.clear()
                 throw SessionExpired()
             }
             tokens = renewed
+            store.save(renewed.refresh)
             try {
                 exchange(method, path, body, renewed.access) as JSONObject?
             } catch (rejected: ApiFailure) {
                 if (rejected.status != 401) throw rejected
                 tokens = null
+                store.clear()
                 throw SessionExpired()
             }
         }
@@ -89,6 +101,19 @@ internal class Gateway(private val base: String) {
         data(path)
     } catch (failure: ApiFailure) {
         if (failure.status == 404) null else throw failure
+    }
+
+    /** Запоминает выданные токены (refresh — на устройстве) и возвращает роль пользователя. */
+    private fun accept(response: JSONObject): Role {
+        val role = when (response.getString("role")) {
+            "CUSTOMER" -> Role.CUSTOMER
+            "DRIVER" -> Role.DRIVER
+            else -> throw ApiFailure(403, "Для администратора предусмотрена веб-панель.")
+        }
+        val issued = response.toTokens()
+        tokens = issued
+        store.save(issued.refresh)
+        return role
     }
 
     private fun JSONObject.toTokens() = Tokens(getString("accessToken"), getString("refreshToken"))

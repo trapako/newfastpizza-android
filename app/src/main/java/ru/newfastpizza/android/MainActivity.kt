@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,9 +77,14 @@ internal class SessionModel : ViewModel() {
     var address by mutableStateOf("")
         private set
 
+    /** Пока true, приложение пытается восстановить вход по сохранённому токену и экран входа не показывается. */
+    var restoring by mutableStateOf(true)
+
+    lateinit var tokenStore: TokenStore
+
     fun connect(address: String) {
         this.address = address
-        gateway = Gateway(address)
+        gateway = Gateway(address, tokenStore)
         role = null
     }
 
@@ -92,6 +98,7 @@ internal class SessionModel : ViewModel() {
 
     fun exit() {
         sessionNotice = null
+        tokenStore.clear()
         connect(address)
     }
 
@@ -109,6 +116,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val preferences = getSharedPreferences("gateway", MODE_PRIVATE)
+        session.tokenStore = TokenStore(applicationContext)
         val default = if (BuildConfig.DEBUG) "http://10.0.2.2:8080" else ""
         if (session.gateway == null) session.connect(preferences.getString("address", default) ?: default)
         setContent {
@@ -123,6 +131,17 @@ class MainActivity : ComponentActivity() {
             )) {
                 val gateway = session.gateway ?: return@MaterialTheme
                 val role = session.role
+                LaunchedEffect(gateway) {
+                    if (session.restoring) {
+                        try {
+                            gateway.restore()?.let(session::signIn)
+                        } catch (failure: Exception) {
+                            if (failure is CancellationException) throw failure
+                            // нет сети и т.п.: токен остаётся на устройстве, показываем экран входа
+                        }
+                        session.restoring = false
+                    }
+                }
                 key(gateway, role) {
                     val scope = rememberCoroutineScope()
                     val operation = remember { Operation(scope, session::expire) }
@@ -146,7 +165,8 @@ class MainActivity : ComponentActivity() {
                             operation.message?.let { Notice(it) }
                             HorizontalDivider()
                             when (role) {
-                                null -> AuthScreen(gateway, operation, session.address.isNotEmpty()) { session.signIn(it) }
+                                null -> if (session.restoring) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                else AuthScreen(gateway, operation, session.address.isNotEmpty()) { session.signIn(it) }
                                 Role.CUSTOMER -> CustomerScreen(gateway, operation, foreground)
                                 Role.DRIVER -> DriverScreen(gateway, operation, foreground)
                             }
@@ -155,6 +175,7 @@ class MainActivity : ComponentActivity() {
                     if (settings) ServerDialog(session.address, onDismiss = { settings = false }) { address ->
                         preferences.edit().putString("address", address).apply()
                         settings = false
+                        session.tokenStore.clear()   // токен принадлежит старому серверу
                         session.connect(address)
                     }
                 }
