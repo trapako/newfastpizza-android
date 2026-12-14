@@ -71,7 +71,9 @@ internal fun EmbeddedDeliveryMap(
     // MapKit хранит слушатель по слабой ссылке, поэтому сильную ссылку держит remember.
     val loadedListener = remember { MapLoadedListener { mapLoaded = true } }
     LaunchedEffect(mapView) {
-        mapView.mapWindow.map.setMapLoadedListener(WeakReference(loadedListener))
+        mapView.mapWindow.map.setMapLoadedListener(
+            WeakReference(loadedListener)
+        )
         delay(MAP_LOAD_TIMEOUT_MS)
         if (!mapLoaded) loadTimedOut = true
     }
