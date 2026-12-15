@@ -108,6 +108,11 @@ internal fun DriverScreen(gateway: Gateway, operation: Operation, foreground: Bo
                     })
                 }
                 locationError?.takeIf { location.point != null }?.let { Notice(it, true) }
+                // Автоназначение выбирает только водителей с позицией в Redis (TTL 90 с): без геопозиции заказы не придут
+                if (profile.text("status") == "FREE" && !hasSent) {
+                    Notice("Вы «Свободен», но геопозиция не передаётся — новые заказы вам не назначаются. " +
+                        "В эмуляторе задайте точку: Extended controls → Location → Set location.", true)
+                }
                 if (profile != null && loaded && delivery == null) {
                     StatusButton("Свободен", "FREE", profile, operation, gateway) { profile = it }
                     StatusButton("В филиале", "AT_BRANCH", profile, operation, gateway) { profile = it }
