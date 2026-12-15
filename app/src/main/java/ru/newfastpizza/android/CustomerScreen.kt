@@ -300,6 +300,8 @@ private fun CheckoutTextField(
         enabled = enabled,
         singleLine = true,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboardType),
+        visualTransformation = if (keyboardType == KeyboardType.Phone) RussianPhoneMask
+            else androidx.compose.ui.text.input.VisualTransformation.None,
         shape = RoundedCornerShape(16.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Terracotta,
@@ -477,11 +479,13 @@ private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean
         )
         CheckoutTextField(
             value = phone,
-            onValueChange = { phone = it },
+            onValueChange = { phone = phoneDigits(it) },
             label = "Телефон",
             keyboardType = KeyboardType.Phone,
             enabled = !operation.busy
         )
+
+        if (phone.isNotEmpty() && phone.length != 10) InputHint(PhoneHint)
 
         if (addressTooLong) {
             Text(
@@ -496,6 +500,7 @@ private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean
             onClick = {
                 operation.run {
                     try {
+                        estimate = null
                         estimate = gateway.data("/orders/estimate", "POST", json("address" to checkNotNull(place)))
                     } catch (failure: ApiFailure) {
                         if (!byCoordinates && failure.status == 503) {
@@ -521,6 +526,7 @@ private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean
 
     val quote = estimate
     if (quote != null) {
+        val outsideDeliveryArea = quote.getInt("distanceMeters") > 5000
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -539,13 +545,18 @@ private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean
                 Text("Сумма заказа: " + rubles(quote.text("itemsTotal")), fontWeight = FontWeight.SemiBold)
             }
         }
+        if (outsideDeliveryArea) {
+            InputHint("Адрес вне зоны доставки. Максимальное расстояние от филиала — 5000 м.")
+        }
         Button(
-            enabled = !operation.busy && !addressTooLong && accountPhone.matches(phone.trim()),
+            enabled = !operation.busy && !addressTooLong && !outsideDeliveryArea && phone.length == 10,
             onClick = {
                 operation.run {
                     val destination = checkNotNull(GeoPoint.from(quote)).body()
                     if (addressLabel.isNotBlank()) destination.put("text", addressLabel)
-                    val order = checkNotNull(gateway.data("/orders", "POST", json("phone" to phone.trim(), "address" to destination)))
+                    val order = checkNotNull(
+                        gateway.data("/orders", "POST", json("phone" to ("+7" + phone), "address" to destination))
+                    )
                     onOrder(order.getString("id"))
                 }
             },
@@ -554,9 +565,6 @@ private fun Checkout(gateway: Gateway, operation: Operation, foreground: Boolean
             colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Color.White)
         ) {
             Text("Оформить заказ", fontWeight = FontWeight.Bold)
-        }
-        if (phone.isNotBlank() && !accountPhone.matches(phone.trim())) {
-            Text("Введите 10–15 цифр. В начале можно указать +.")
         }
     }
 }

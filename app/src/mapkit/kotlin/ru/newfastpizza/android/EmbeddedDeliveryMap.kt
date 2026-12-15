@@ -3,6 +3,9 @@ package ru.newfastpizza.android
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.MotionEvent
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
@@ -118,8 +121,28 @@ internal fun EmbeddedDeliveryMap(
         }
     }
 
-    AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().height(246.dp)) { view ->
-        val objects = view.mapWindow.map.mapObjects
+    AndroidView(
+        factory = { viewContext ->
+            object : FrameLayout(viewContext) {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    val handled = super.dispatchTouchEvent(event)
+                    if (!handled || event.actionMasked == MotionEvent.ACTION_UP ||
+                        event.actionMasked == MotionEvent.ACTION_CANCEL
+                    ) {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    return handled
+                }
+            }.apply {
+                addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            }
+        },
+        modifier = Modifier.fillMaxWidth().height(246.dp)
+    ) {
+        val objects = mapView.mapWindow.map.mapObjects
         objects.clear()
         if (route.size >= 2) {
             objects.addPolyline(Polyline(route.map(GeoPoint::mapPoint))).apply {

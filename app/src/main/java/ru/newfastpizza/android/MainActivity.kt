@@ -256,8 +256,6 @@ private fun ServerDialog(value: String, onDismiss: () -> Unit, onSave: (String) 
     )
 }
 
-private val accountLogin = Regex("[A-Za-z0-9._-]{3,64}")
-internal val accountPhone = Regex("[+]?[0-9]{10,15}")
 
 private enum class AuthMode(val title: String, val action: String) {
     LOGIN("Вход в аккаунт", "Войти"),
@@ -303,10 +301,23 @@ private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boole
     var dataConsent by rememberSaveable { mutableStateOf(false) }
     val creatingAccount = mode != AuthMode.LOGIN
     val isApplication = mode == AuthMode.APPLY
-    val invalidLogin = creatingAccount && !accountLogin.matches(login.trim())
+    val loginLength = login.trim().length
+    val loginError = when {
+        !creatingAccount || loginLength == 0 -> null
+        loginLength < 3 -> "Логин слишком короткий. Введите от 3 до 20 символов."
+        loginLength > 20 -> "Логин слишком длинный. Введите от 3 до 20 символов."
+        else -> null
+    }
     val invalidPassword = creatingAccount && password.length !in 8..72
-    val invalidPhone = isApplication && phone.isNotBlank() && !accountPhone.matches(phone.trim())
-    val validNames = !creatingAccount || (firstName.trim().length in 1..100 && lastName.trim().length in 1..100)
+    val invalidPhone = isApplication && phone.isNotEmpty() && phone.length != 10
+    val cleanFirstName = firstName.trim()
+    val cleanLastName = lastName.trim()
+    val firstNameError = nameError(cleanFirstName, "Имя")
+    val lastNameError = nameError(cleanLastName, "Фамилия")
+    val namesFilled = cleanFirstName.isNotEmpty() && cleanLastName.isNotEmpty()
+    val languageError = namesFilled && firstNameError == null && lastNameError == null &&
+            !sameNameLanguage(cleanFirstName, cleanLastName)
+    val validNames = !creatingAccount || (namesFilled && firstNameError == null && lastNameError == null && !languageError)
     val licenseError = if (isApplication) licenseDateError(licenseValidUntil) else null
     // Город, транспорт и согласие обязательны и на бэкенде (POST /api/drivers/applications)
     val validApplication = !isApplication || (city.trim().length in 1..100 && vehicle.isNotBlank() &&
@@ -374,24 +385,21 @@ private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boole
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (mode != AuthMode.LOGIN) {
                     AuthInput("Имя", firstName, { firstName = it }, enabled = !operation.busy)
+                    firstNameError?.let { InputHint(it) }
                     AuthInput("Фамилия", lastName, { lastName = it }, enabled = !operation.busy)
+                    lastNameError?.let { InputHint(it) }
+                    if (languageError) InputHint("Укажите имя и фамилию на одном языке.")
                 }
 
                 if (isApplication) {
                     AuthInput(
                         label = "Телефон (необязательно)",
                         value = phone,
-                        onValueChange = { phone = it },
+                        onValueChange = { phone = phoneDigits(it) },
                         keyboard = KeyboardType.Phone,
                         enabled = !operation.busy
                     )
-                    if (invalidPhone) {
-                        Text(
-                            "Телефон должен содержать 10–15 цифр. Можно начать с +.",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                    if (invalidPhone) InputHint(PhoneHint)
                 }
 
                 if (isApplication) {
@@ -439,13 +447,7 @@ private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boole
                     onValueChange = { login = it },
                     enabled = !operation.busy
                 )
-                if (login.isNotBlank() && invalidLogin) {
-                    Text(
-                        "Для логина нужно 3–64 символа: латиница, цифры, точка, дефис или подчёркивание.",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                loginError?.let { InputHint(it) }
 
                 AuthInput(
                     label = "Пароль",
@@ -467,11 +469,11 @@ private fun AuthScreen(gateway: Gateway, operation: Operation, configured: Boole
 
             Button(
                 enabled = configured && !operation.busy && login.isNotBlank() && password.isNotBlank() &&
-                        validNames && validApplication && !invalidLogin && !invalidPassword && !invalidPhone,
+                        validNames && validApplication && loginError == null && !invalidPassword && !invalidPhone,
                 onClick = {
                     val request = json("login" to login.trim(), "password" to password)
                     if (creatingAccount) request.put("firstName", firstName.trim()).put("lastName", lastName.trim())
-                    if (isApplication && phone.isNotBlank()) request.put("phone", phone.trim())
+                    if (isApplication && phone.isNotBlank()) request.put("phone", "+7" + phone)
                     if (isApplication) {
                         request.put("city", city.trim())
                             .put("vehicle", vehicle)
@@ -577,8 +579,11 @@ private fun AuthInput(
         singleLine = true,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-        visualTransformation = if (keyboard == KeyboardType.Password && !passwordVisible)
-            PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = when {
+            keyboard == KeyboardType.Phone -> RussianPhoneMask
+            keyboard == KeyboardType.Password && !passwordVisible -> PasswordVisualTransformation()
+            else -> VisualTransformation.None
+        },
         trailingIcon = if (onTogglePassword != null) {
             {
                 TextButton(onClick = onTogglePassword, enabled = enabled) {
