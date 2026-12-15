@@ -163,11 +163,12 @@ private fun Menu(gateway: Gateway, operation: Operation, onOpenCart: () -> Unit)
                 Panel {
                     PizzaImage(pizza.text("imageKey"))
                     Text(pizza.text("name"), style = MaterialTheme.typography.titleLarge)
-                    Text(pizza.text("description"))
                     val ingredients = pizza.optJSONArray("ingredients")
-                    if (ingredients != null && ingredients.length() > 0) {
-                        Text((0 until ingredients.length()).joinToString(", ") { ingredients.optString(it) })
-                    }
+                    val composition = if (ingredients == null) "" else
+                        (0 until ingredients.length()).mapNotNull { index ->
+                            ingredients.optString(index, "").trim().takeIf(String::isNotEmpty)
+                        }.joinToString(", ")
+                    if (composition.isNotBlank()) Text(composition)
                     val quantity = quantities[pizza.getLong("id")] ?: 0
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(rubles(pizza.text("price")), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
